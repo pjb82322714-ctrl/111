@@ -403,8 +403,7 @@
       lines.push(`------------------------`);
       lines.push(`터치 한 번으로 내역 확인 및 송금하기 👉 dutchcut.app/s/demo`);
 
-      const text = lines.join("
-");
+      const text = lines.join("\n");
       if (navigator.clipboard) {
         navigator.clipboard.writeText(text).then(() => {
           showToast("단톡방 공유용 정산서가 복사되었습니다!");
