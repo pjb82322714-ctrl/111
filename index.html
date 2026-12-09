@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>1/N 컷 (DutchCut) - 스마트 더치페이 정산</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+      background-color: #f3f4f6;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="flex justify-center min-h-screen bg-slate-100 text-slate-800">
+  <div class="w-full max-w-md bg-white min-h-screen shadow-xl flex flex-col relative overflow-hidden">
+    
+    <!-- 상단 헤더 -->
+    <header class="bg-indigo-600 text-white px-5 pt-6 pb-5 rounded-b-3xl shadow-md">
+      <div class="flex items-center justify-between">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider bg-indigo-500/80 px-2.5 py-1 rounded-full">1원 단위 스마트 정산</span>
+          <h1 class="text-2xl font-extrabold mt-1.5 tracking-tight">1/N 컷 <span class="text-indigo-200 font-medium text-lg">DutchCut</span></h1>
+        </div>
+        <button onclick="resetDemo()" class="text-xs bg-white/15 hover:bg-white/25 transition px-3 py-1.5 rounded-lg font-medium">
+          초기화
+        </button>
+      </div>
+
+      <!-- 단계 탭 -->
+      <div class="grid grid-cols-4 gap-1.5 mt-5 bg-indigo-700/60 p-1 rounded-xl text-xs font-semibold">
+        <button id="tab-1" onclick="setStep(1)" class="py-2 rounded-lg transition text-center">1. 모임설정</button>
+        <button id="tab-2" onclick="setStep(2)" class="py-2 rounded-lg transition text-center">2. 영수증</button>
+        <button id="tab-3" onclick="setStep(3)" class="py-2 rounded-lg transition text-center">3. 메뉴배정</button>
+        <button id="tab-4" onclick="setStep(4)" class="py-2 rounded-lg transition text-center">4. 정산서</button>
+      </div>
+    </header>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <main class="flex-1 overflow-y-auto px-5 py-5 pb-28">
+      
+      <!-- STEP 1: 모임 및 멤버 설정 -->
+      <section id="step-1" class="hidden space-y-5">
+        <div>
+          <label class="block text-sm font-bold text-slate-700 mb-1.5">모임 이름</label>
+          <input id="meeting-name" type="text" value="12월 종강 총회 회식 🍻" oninput="updateMeetingName(this.value)"
+            class="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-sm font-bold text-slate-700">참여 멤버 (<span id="member-count">4</span>명)</label>
+            <span class="text-xs text-slate-400">터치해서 삭제 가능</span>
+          </div>
+          
+          <div class="flex gap-2 mb-3">
+            <input id="new-member-input" type="text" placeholder="이름 입력 (예: 지훈)" onkeydown="if(event.key==='Enter') addMember()"
+              class="flex-1 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button onclick="addMember()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 rounded-xl text-sm transition">
+              추가
+            </button>
+          </div>
+
+          <div id="member-list" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="bg-indigo-50 border border-indigo-100 rounded-2xl p-4 text-xs text-indigo-800 space-y-1">
+          <p class="font-bold">💡 팁</p>
+          <p>술을 안 마신 사람, 2차부터 합류한 사람도 다음 단계에서 메뉴별로 터치 한 번이면 자동으로 차등 계산됩니다.</p>
+        </div>
+
+        <button onclick="setStep(2)" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-2xl shadow-sm transition">
+          다음: 영수증 등록하기 →
+        </button>
+      </section>
+
+      <!-- STEP 2: 영수증 스캔 및 메뉴 관리 -->
+      <section id="step-2" class="hidden space-y-5">
+        <div class="bg-gradient-to-br from-slate-800 to-slate-900 text-white rounded-2xl p-5 shadow-md">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-md font-semibold">AI OCR 스캐너</span>
+              <h2 class="text-lg font-bold mt-2">영수증 촬영 / 불러오기</h2>
+              <p class="text-xs text-slate-300 mt-1">영수증을 찍으면 메뉴와 가격이 자동으로 분리됩니다.</p>
+            </div>
+            <span class="text-3xl">🧾</span>
+          </div>
+          <button id="scan-btn" onclick="simulateScan()" class="mt-4 w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2">
+            <span>📸</span> 영수증 AI 스캔 체험하기 (2차 영수증 추가)
+          </button>
+        </div>
+
+        <!-- 메뉴 직접 추가 -->
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
+          <p class="text-xs font-bold text-slate-600">+ 메뉴 직접 추가</p>
+          <div class="flex gap-2">
+            <input id="item-name" type="text" placeholder="메뉴명 (예: 볶음밥)" class="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <input id="item-price" type="number" placeholder="금액(원)" class="w-28 bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button onclick="addItem()" class="bg-slate-800 text-white font-semibold px-3.5 py-2 rounded-xl text-sm hover:bg-slate-700">추가</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between items-center mb-2">
+            <h3 class="text-sm font-bold text-slate-700">인식된 메뉴 목록</h3>
+            <span id="step2-total" class="text-sm font-extrabold text-indigo-600">0원</span>
+          </div>
+          <div id="step2-item-list" class="space-y-2"></div>
+        </div>
+
+        <button onclick="setStep(3)" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-2xl shadow-sm transition">
+          다음: 메뉴별 먹은 사람 체크 →
+        </button>
+      </section>
+
+      <!-- STEP 3: 메뉴별 차등 터치 정산 (핵심 화면) -->
+      <section id="step-3" class="hidden space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-extrabold text-slate-800">메뉴별 참여자 선택</h2>
+            <p class="text-xs text-slate-500">해당 메뉴를 먹은 사람만 터치하세요!</p>
+          </div>
+          <button onclick="selectAllForAllItems()" class="text-xs bg-indigo-50 text-indigo-600 font-bold px-3 py-1.5 rounded-lg border border-indigo-200 hover:bg-indigo-100">
+            전체 1/N 초기화
+          </button>
+        </div>
+
+        <div id="split-item-list" class="space-y-3"></div>
+      </section>
+
+      <!-- STEP 4: 최종 정산서 및 재촉 알림 -->
+      <section id="step-4" class="hidden space-y-5">
+        <div class="bg-indigo-600 text-white rounded-2xl p-5 shadow-md">
+          <p id="summary-meeting-name" class="text-xs text-indigo-200 font-semibold">12월 종강 총회 회식 🍻</p>
+          <div class="flex items-baseline justify-between mt-1">
+            <h2 class="text-2xl font-extrabold" id="summary-total-amount">0원</h2>
+            <span class="text-xs bg-white/20 px-2.5 py-1 rounded-full font-medium" id="summary-paid-status">0/4명 입금완료</span>
+          </div>
+          <p class="text-xs text-indigo-100 mt-2">카드를 누르면 개인별 상세 내역과 입금 상태를 변경할 수 있습니다.</p>
+        </div>
+
+        <div id="final-member-cards" class="space-y-3"></div>
+
+        <!-- 공유 및 눈치 없는 재촉 알림 -->
+        <div class="space-y-2.5 pt-2">
+          <button onclick="copySettlementText()" class="w-full bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold py-3.5 rounded-2xl shadow-sm transition flex items-center justify-center gap-2">
+            <span>💬</span> 단톡방 공유용 정산서 복사하기
+          </button>
+          <button onclick="triggerReminderModal()" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3.5 rounded-2xl shadow-sm transition flex items-center justify-center gap-2">
+            <span>🔔</span> 미입금자 '눈치 없는' 자동 재촉 알림 미리보기
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 하단 실시간 정산 요약 바 (Step 3에서 노출) -->
+    <div id="realtime-bar" class="hidden absolute bottom-0 inset-x-0 bg-white border-t border-slate-200 px-4 py-3 shadow-lg">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-bold text-slate-500">실시간 1원 단위 계산 결과</span>
+        <button onclick="setStep(4)" class="text-xs font-extrabold text-indigo-600 hover:underline">정산서 완성하기 →</button>
+      </div>
+      <div id="realtime-pills" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+    </div>
+
+    <!-- 토스트 / 모달 알림 -->
+    <div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg z-50 whitespace-nowrap"></div>
+
+    <div id="reminder-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center p-5 z-50">
+      <div class="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold bg-rose-100 text-rose-600 px-2.5 py-1 rounded-full">자동 리마인더 발송 미리보기</span>
+          <button onclick="closeReminderModal()" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2">
+          <p class="text-xs text-slate-400 font-semibold">[1/N 컷 자동 알림봇]</p>
+          <p id="reminder-message" class="text-sm text-slate-800 font-medium leading-relaxed"></p>
+        </div>
+        <p class="text-xs text-slate-500">총무가 직접 말하기 민망한 독촉을 앱 시스템이 대신 유머러스하게 전달합니다.</p>
+        <button onclick="closeReminderModal()" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl text-sm">확인</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const initialState = {
+      step: 3,
+      meetingName: "12월 종강 총회 회식 🍻",
+      members: [
+        { id: "m1", name: "준범(총무)", paid: true },
+        { id: "m2", name: "민수", paid: false },
+        { id: "m3", name: "서연(금주)", paid: false },
+        { id: "m4", name: "현우(늦참)", paid: false }
+      ],
+      items: [
+        { id: "i1", name: "숙성 삼겹살 4인분", price: 64000, assigned: ["m1", "m2", "m3", "m4"] },
+        { id: "i2", name: "돼지 김치찌개", price: 9000, assigned: ["m1", "m2", "m3", "m4"] },
+        { id: "i3", name: "참이슬 후레쉬 3병", price: 15000, assigned: ["m1", "m2", "m4"] },
+        { id: "i4", name: "테라 맥주 2병", price: 10000, assigned: ["m1", "m2"] },
+        { id: "i5", name: "제로 콜라 2캔", price: 4000, assigned: ["m3"] }
+      ],
+      scannedExtra: false,
+      expandedMemberId: null
+    };
+
+    let state = JSON.parse(JSON.stringify(initialState));
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.remove("hidden");
+      clearTimeout(window.toastTimer);
+      window.toastTimer = setTimeout(() => toast.classList.add("hidden"), 2200);
+    }
+
+    function resetDemo() {
+      state = JSON.parse(JSON.stringify(initialState));
+      document.getElementById("meeting-name").value = state.meetingName;
+      render();
+      showToast("초기 예시 데이터로 복원되었습니다.");
+    }
+
+    function setStep(step) {
+      state.step = step;
+      render();
+    }
+
+    function updateMeetingName(val) {
+      state.meetingName = val || "모임 정산";
+      document.getElementById("summary-meeting-name").textContent = state.meetingName;
+    }
+
+    function addMember() {
+      const input = document.getElementById("new-member-input");
+      const name = input.value.trim();
+      if (!name) return;
+      const id = "m" + Date.now();
+      state.members.push({ id, name, paid: false });
+      input.value = "";
+      render();
+      showToast(`${name}님이 추가되었습니다.`);
+    }
+
+    function removeMember(id) {
+      if (state.members.length <= 1) {
+        showToast("최소 1명의 참여자가 필요합니다.");
+        return;
+      }
+      state.members = state.members.filter(m => m.id !== id);
+      state.items.forEach(item => {
+        item.assigned = item.assigned.filter(mid => mid !== id);
+      });
+      render();
+    }
+
+    function addItem() {
+      const nameInput = document.getElementById("item-name");
+      const priceInput = document.getElementById("item-price");
+      const name = nameInput.value.trim();
+      const price = parseInt(priceInput.value, 10);
+      if (!name || isNaN(price) || price <= 0) {
+        showToast("메뉴명과 올바른 금액을 입력해주세요.");
+        return;
+      }
+      state.items.push({
+        id: "i" + Date.now(),
+        name,
+        price,
+        assigned: state.members.map(m => m.id)
+      });
+      nameInput.value = "";
+      priceInput.value = "";
+      render();
+      showToast(`'${name}' 메뉴가 추가되었습니다.`);
+    }
+
+    function removeItem(id) {
+      state.items = state.items.filter(i => i.id !== id);
+      render();
+    }
+
+    function simulateScan() {
+      if (state.scannedExtra) {
+        showToast("이미 2차 영수증 스캔이 완료되었습니다!");
+        return;
+      }
+      const btn = document.getElementById("scan-btn");
+      btn.innerHTML = `<span class="animate-spin">⏳</span> 영수증 글자 인식(OCR) 분석 중...`;
+      setTimeout(() => {
+        const allIds = state.members.map(m => m.id);
+        state.items.push(
+          { id: "i_scan1", name: "[2차] 모듬 감자튀김", price: 16000, assigned: allIds },
+          { id: "i_scan2", name: "[2차] 생맥주 500cc x 3", price: 13500, assigned: allIds.slice(0, 3) }
+        );
+        state.scannedExtra = true;
+        btn.innerHTML = `<span>✅</span> 2차 영수증 메뉴 2건 자동 추가 완료!`;
+        render();
+        showToast("2차 영수증 메뉴가 자동으로 추가되었습니다!");
+      }, 700);
+    }
+
+    function toggleMemberOnItem(itemId, memberId) {
+      const item = state.items.find(i => i.id === itemId);
+      if (!item) return;
+      if (item.assigned.includes(memberId)) {
+        item.assigned = item.assigned.filter(id => id !== memberId);
+      } else {
+        item.assigned.push(memberId);
+      }
+      render();
+    }
+
+    function toggleAllOnItem(itemId) {
+      const item = state.items.find(i => i.id === itemId);
+      if (!item) return;
+      if (item.assigned.length === state.members.length) {
+        item.assigned = [];
+      } else {
+        item.assigned = state.members.map(m => m.id);
+      }
+      render();
+    }
+
+    function selectAllForAllItems() {
+      const allIds = state.members.map(m => m.id);
+      state.items.forEach(item => {
+        item.assigned = [...allIds];
+      });
+      render();
+      showToast("모든 메뉴를 전원 1/N로 설정했습니다.");
+    }
+
+    // 1원 단위 오차 보정 포함 정산 계산
+    function calculateSettlement() {
+      const totals = {};
+      const details = {};
+      state.members.forEach(m => {
+        totals[m.id] = 0;
+        details[m.id] = [];
+      });
+
+      let unassignedTotal = 0;
+
+      state.items.forEach(item => {
+        const validAssigned = item.assigned.filter(id => totals.hasOwnProperty(id));
+        const count = validAssigned.length;
+        if (count === 0) {
+          unassignedTotal += item.price;
+          return;
+        }
+        const baseShare = Math.floor(item.price / count);
+        const remainder = item.price % count;
+
+        validAssigned.forEach((memberId, idx) => {
+          const share = baseShare + (idx < remainder ? 1 : 0);
+          totals[memberId] += share;
+          details[memberId].push({
+            itemName: item.name,
+            share,
+            splitCount: count
+          });
+        });
+      });
+
+      const grandTotal = state.items.reduce((sum, i) => sum + i.price, 0);
+      return { totals, details, grandTotal, unassignedTotal };
+    }
+
+    function togglePaid(memberId, e) {
+      e.stopPropagation();
+      const member = state.members.find(m => m.id === memberId);
+      if (member) {
+        member.paid = !member.paid;
+        render();
+      }
+    }
+
+    function toggleExpandMember(memberId) {
+      state.expandedMemberId = state.expandedMemberId === memberId ? null : memberId;
+      render();
+    }
+
+    function copySettlementText() {
+      const { totals, grandTotal } = calculateSettlement();
+      let lines = [
+        `[1/N 컷 정산서] ${state.meetingName}`,
+        `총 금액: ${grandTotal.toLocaleString()}원`,
+        `------------------------`
+      ];
+      state.members.forEach(m => {
+        const status = m.paid ? "✅ 완료" : "⏳ 미입금";
+        lines.push(`• ${m.name}: ${totals[m.id].toLocaleString()}원 (${status})`);
+      });
+      lines.push(`------------------------`);
+      lines.push(`터치 한 번으로 내역 확인 및 송금하기 👉 dutchcut.app/s/demo`);
+
+      const text = lines.join("
+");
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast("단톡방 공유용 정산서가 복사되었습니다!");
+        });
+      } else {
+        showToast("정산서 텍스트가 준비되었습니다!");
+      }
+    }
+
+    function triggerReminderModal() {
+      const { totals } = calculateSettlement();
+      const unpaid = state.members.filter(m => !m.paid && totals[m.id] > 0);
+      const msgEl = document.getElementById("reminder-message");
+
+      if (unpaid.length === 0) {
+        msgEl.textContent = "모든 멤버가 입금을 완료했습니다! 완벽한 정산이에요 🎉";
+      } else {
+        const target = unpaid[0];
+        msgEl.textContent = `"${target.name}님! '${state.meetingName}' 정산금 ${totals[target.id].toLocaleString()}원이 아직 길을 잃고 헤매고 있어요 💸 총무님의 지갑이 울기 전에 토스/카카오페이로 슝 보내주세요!"`;
+      }
+      document.getElementById("reminder-modal").classList.remove("hidden");
+    }
+
+    function closeReminderModal() {
+      document.getElementById("reminder-modal").classList.add("hidden");
+    }
+
+    function render() {
+      // 탭 스타일 업데이트
+      [1, 2, 3, 4].forEach(s => {
+        const tab = document.getElementById(`tab-${s}`);
+        const sec = document.getElementById(`step-${s}`);
+        if (s === state.step) {
+          tab.className = "py-2 rounded-lg transition text-center bg-white text-indigo-700 shadow-sm font-extrabold";
+          sec.classList.remove("hidden");
+        } else {
+          tab.className = "py-2 rounded-lg transition text-center text-indigo-100 hover:bg-indigo-600/50";
+          sec.classList.add("hidden");
+        }
+      });
+
+      const realtimeBar = document.getElementById("realtime-bar");
+      if (state.step === 3) {
+        realtimeBar.classList.remove("hidden");
+      } else {
+        realtimeBar.classList.add("hidden");
+      }
+
+      const { totals, details, grandTotal } = calculateSettlement();
+
+      // Step 1 렌더링
+      document.getElementById("member-count").textContent = state.members.length;
+      const memberListEl = document.getElementById("member-list");
+      memberListEl.innerHTML = state.members.map(m => `
+        <button onclick="removeMember('${m.id}')" class="flex items-center gap-1.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 border border-slate-200 px-3.5 py-2 rounded-full text-sm font-semibold transition">
+          <span>${m.name}</span>
+          <span class="text-xs text-slate-400">✕</span>
+        </button>
+      `).join("");
+
+      // Step 2 렌더링
+      document.getElementById("step2-total").textContent = `합계 ${grandTotal.toLocaleString()}원`;
+      const step2ListEl = document.getElementById("step2-item-list");
+      step2ListEl.innerHTML = state.items.map(item => `
+        <div class="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-4 py-3">
+          <div>
+            <p class="text-sm font-bold text-slate-800">${item.name}</p>
+            <p class="text-xs text-slate-500">${item.price.toLocaleString()}원</p>
+          </div>
+          <button onclick="removeItem('${item.id}')" class="text-xs text-slate-400 hover:text-rose-500 px-2 py-1">삭제</button>
+        </div>
+      `).join("");
+
+      // Step 3 렌더링
+      const splitListEl = document.getElementById("split-item-list");
+      splitListEl.innerHTML = state.items.map(item => {
+        const count = item.assigned.length;
+        const perPerson = count > 0 ? Math.round(item.price / count) : 0;
+        const isAll = count === state.members.length;
+
+        return `
+          <div class="bg-white border ${count === 0 ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200'} rounded-2xl p-4 shadow-sm space-y-3">
+            <div class="flex items-start justify-between">
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-800">${item.name}</h3>
+                <p class="text-xs text-slate-500 mt-0.5">
+                  총 <span class="font-bold text-slate-700">${item.price.toLocaleString()}원</span>
+                  ${count > 0 ? `· 1인당 약 <span class="text-indigo-600 font-bold">${perPerson.toLocaleString()}원</span>` : `· <span class="text-rose-600 font-bold">선택된 인원 없음!</span>`}
+                </p>
+              </div>
+              <button onclick="toggleAllOnItem('${item.id}')" class="text-xs px-2.5 py-1 rounded-lg font-bold border ${isAll ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+                ${isAll ? '전체해제' : '전체선택'}
+              </button>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              ${state.members.map(m => {
+                const active = item.assigned.includes(m.id);
+                return `
+                  <button onclick="toggleMemberOnItem('${item.id}', '${m.id}')"
+                    class="px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100'
+                    }">
+                    ${active ? '✓ ' : ''}${m.name}
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // 하단 실시간 알약 바
+      const pillsEl = document.getElementById("realtime-pills");
+      pillsEl.innerHTML = state.members.map(m => `
+        <div class="shrink-0 bg-slate-100 border border-slate-200 rounded-xl px-3 py-1.5 flex items-center gap-1.5">
+          <span class="text-xs font-semibold text-slate-600">${m.name}</span>
+          <span class="text-xs font-extrabold text-indigo-600">${totals[m.id].toLocaleString()}원</span>
+        </div>
+      `).join("");
+
+      // Step 4 렌더링
+      document.getElementById("summary-meeting-name").textContent = state.meetingName;
+      document.getElementById("summary-total-amount").textContent = `${grandTotal.toLocaleString()}원`;
+      const paidCount = state.members.filter(m => m.paid).length;
+      document.getElementById("summary-paid-status").textContent = `${paidCount}/${state.members.length}명 입금완료`;
+
+      const cardsEl = document.getElementById("final-member-cards");
+      cardsEl.innerHTML = state.members.map(m => {
+        const isExpanded = state.expandedMemberId === m.id;
+        const memberDetails = details[m.id] || [];
+
+        return `
+          <div onclick="toggleExpandMember('${m.id}')" class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm cursor-pointer transition hover:border-indigo-300">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-full ${m.paid ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-100 text-indigo-700'} flex items-center justify-center font-extrabold text-sm">
+                  ${m.name.slice(0, 1)}
+                </div>
+                <div>
+                  <p class="text-sm font-extrabold text-slate-800">${m.name}</p>
+                  <p class="text-xs text-slate-400">먹은 메뉴 ${memberDetails.length}건 · 상세보기 ${isExpanded ? '▲' : '▼'}</p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2.5">
+                <span class="text-base font-extrabold text-slate-900">${totals[m.id].toLocaleString()}원</span>
+                <button onclick="togglePaid('${m.id}', event)"
+                  class="text-xs font-bold px-2.5 py-1.5 rounded-lg transition ${
+                    m.paid
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }">
+                  ${m.paid ? '입금완료' : '미입금'}
+                </button>
+              </div>
+            </div>
+
+            ${isExpanded ? `
+              <div class="mt-3 pt-3 border-t border-slate-100 space-y-1.5">
+                ${memberDetails.length === 0 ? `<p class="text-xs text-slate-400">배정된 메뉴가 없습니다.</p>` :
+                  memberDetails.map(d => `
+                    <div class="flex justify-between text-xs text-slate-600">
+                      <span>• ${d.itemName} <span class="text-slate-400">(1/${d.splitCount})</span></span>
+                      <span class="font-semibold">${d.share.toLocaleString()}원</span>
+                    </div>
+                  `).join("")
+                }
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join("");
+    }
+
+    render();
+  </script>
+</body>
+</html>
